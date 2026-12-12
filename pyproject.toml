@@ -21,8 +21,8 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools]
 py-modules = ["app", "cli", "profiles", "generators", "editor", "setup_service"]
 
-[tool.uv]
-dev-dependencies = ["pytest>=8.0", "ruff>=0.6"]
+[dependency-groups]
+dev = ["pytest>=8.0", "ruff>=0.6"]
 
 [tool.ruff]
 line-length = 88
