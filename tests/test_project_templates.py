@@ -26,8 +26,11 @@ class TestBasicPythonProject:
 
     def test_requirements_includes_base_packages(self, ctx, tmp_path):
         BasicPythonProfile().setup(str(tmp_path), ctx)
-        lines = (tmp_path / "requirements.txt").read_text().splitlines()
+        lines = (tmp_path / "requirements-dev.txt").read_text().splitlines()
         assert any(line.startswith("pytest") for line in lines)
+        # Runtime deps of the basic profile are empty and must not gain
+        # the test tools.
+        assert (tmp_path / "requirements.txt").read_text() == ""
 
 
 class TestDataAnalyticsProject:
@@ -52,7 +55,8 @@ class TestDataAnalyticsProject:
         DataAnalyticsProfile().setup(str(tmp_path), ctx)
         content = (tmp_path / "requirements.txt").read_text()
         assert "jupyter" in content
-        assert "pytest" in content
+        assert "pytest" not in content
+        assert "pytest" in (tmp_path / "requirements-dev.txt").read_text()
 
 
 class TestFastapiProject:

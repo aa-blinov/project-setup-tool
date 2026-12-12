@@ -6,7 +6,7 @@
 
 desktop
 
-The tool is a Python program that runs on the machine of the person using it. The interface is a PyQt5 window, 820 by 640 pixels at startup, and a terminal program. The pipeline shells out to `uv`, `git` and `requests`, so the machine needs Python 3.10 or newer, uv, Git, and a network connection to `raw.githubusercontent.com`.
+The tool is a Python program that runs on the machine of the person using it. The interface is a PyQt6 window, 820 by 640 pixels at startup, and a terminal program. The pipeline shells out to `uv` and `git` and optionally fetches a `.gitignore` over `requests`, so the machine needs Python 3.10 or newer, uv and Git; the `.gitignore` download has a built-in offline fallback, so a network connection to `raw.githubusercontent.com` is not required.
 
 ## Users
 
@@ -34,9 +34,9 @@ What cannot be claimed from this repository: there is no comparison with cookiec
 
 The person is at the start of something, and the project does not exist yet. The tool is a one-shot run and not a service: it is started, it writes a directory, it opens an editor, it ends.
 
-The new project lands under `~/projects` unless `PROJECT_BASE_PATH` says otherwise, or unless the directory field in the window says otherwise. The window is the mode for a person who wants to see the profiles and their packages before committing to one. The command line is the mode for a person who already knows, and its arguments can be scripted: `uv run pst-cli my-api fastapi` is the whole flow in one line.
+The new project lands under `~/projects` unless `PROJECT_BASE_PATH` says otherwise, the directory field in the window says otherwise, or `--dir` says otherwise on the command line. The window is the mode for a person who wants to see the profiles and their packages before committing to one. The command line is the mode for a person who already knows, and its arguments can be scripted: `uv run pst-cli my-api fastapi` is the whole flow in one line.
 
-The machine carries uv, Git and a network connection. The editor is optional, and without one the finished folder opens in the system file explorer. The window runs the pipeline on a background thread, so it stays responsive, and the run can be aborted between steps.
+The machine carries uv, Git and a network connection. The editor is optional, and without one the finished folder opens in the system file explorer. The window runs the pipeline on a background thread, so it stays responsive, and a run can be aborted at any time, including while a subprocess such as `uv pip install` is still running.
 
 ## Capabilities and Constraints
 
@@ -44,27 +44,26 @@ Confirmed by the code:
 
 - 20 profiles, each with a label, a slug, a list of dependencies and a `setup` method that writes the files.
 - The pipeline creates the directory, the `.venv` with `uv venv`, the `.gitignore`, the Git repository, `ruff.toml`, the files of the profile, `.vscode/settings.json`, the dependencies with `uv pip install`, and then the editor. Nine steps, reported as they finish.
-- Every generated project carries the six test packages in `requirements.txt`, whether the profile needs them or not.
+- Every generated project carries the six test packages in `requirements-dev.txt`, installed into its venv alongside the runtime dependencies in `requirements.txt` but excluded from its Docker image.
+- Profile numbers in the command line and the window are pinned to slugs (`PROFILE_NUMBERS` in `profiles.py`), so reordering the profile list does not renumber them.
 - The window has a profile drop-down with the packages under it, an output directory picker, an output console with the levels coloured, a progress bar, and a button that aborts the run.
-- The command line runs interactively or takes the name and the profile as arguments, and it has `--list` and `--no-editor`. The profile is a slug or a number from 1 to 20.
-- A project name is refused when it holds `\ / : * ? " < > |` or `..`.
+- The command line runs interactively or takes the name and the profile as arguments, and it has `--list`, `--no-editor` and `--dir`. The profile is a slug or a number from 1 to 20. It exits 0 on success, 1 when the setup failed and 130 when cancelled.
+- A project name is refused when it holds `\ / : * ? " < > |` or `..`, when it is empty, has leading or trailing whitespace or a trailing dot, is longer than 128 characters, or is a reserved Windows device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`).
+- When a step fails or the run is cancelled, the directory created by that run is removed again so the name can be retried; a pre-existing directory is never removed.
 - The editor search tries `code`, `code-insiders`, `cursor`, `windsurf`, `codium` and `code-oss`, then the path in `VSCODE_PATH`, and falls back to the file explorer.
 - The `data` profile is the only one whose Dockerfile runs on `jupyter/base-notebook:python-3.11.6`; the others run on `python:3.12-slim`, and the `pypi` and `pytest-plugin` profiles write no Dockerfile at all.
 
 Deliberately not true, and worth knowing before a change:
 
 - The tool is not published. There is no release workflow, no PyPI package and no install line that does not go through the repository.
-- The command line always exits 0, even when the pipeline failed.
-- The pipeline needs the network for the `.gitignore`, and there is no offline path.
 - The generated projects are templates. Nothing here runs them, imports what they write, or keeps them in step with a release of the libraries they name.
-- The two front ends are not equivalent in one respect: the window can change the output directory, and the command line cannot.
+Resolved in 1.0.0, previously open questions:
 
-Open questions, for the owner to answer rather than for a later session to guess:
-
-- Should the pipeline remove a half-created directory when a step fails, so that a retry works?
-- Should the command line exit non-zero when the pipeline failed?
-- Should the base path be settable from the command line?
-- The `_HINTS` text in `app.py` names packages that several profiles do not install. Which of the two is the truth?
+- Cancellation takes effect while a step runs, not only between steps: the running subprocess is killed.
+- A failed or cancelled run removes the directory it created, so a retry with the same name works.
+- The command line exits non-zero (1, or 130 when cancelled) when the pipeline failed.
+- The base path is settable from the command line with `--dir`.
+- The profile hints in `app.py` (`PROFILE_HINTS`) name the packages the profiles actually install, and a test pins that down.
 
 ## Brand Commitments
 
@@ -82,8 +81,8 @@ There is no logo, no landing page and no screenshot in this repository. The name
 - `profiles.py` holds the 20 profiles and the files each of them writes.
 - `setup_service.py` holds the nine steps, the 10 second timeout on the `.gitignore` download, and the rules for the created directory.
 - `generators.py` holds the shared writers, and `editor.py` holds the editor candidates and the fallback.
-- `tests/` holds 129 tests: 50 for the second batch of profiles, 21 for the generators, 17 for the command line, 17 for the name validation, 14 for the first three profiles and 10 for the subprocess calls. They check which files exist and which strings they hold.
-- `.github/workflows/ci.yml` runs `uv run --dev pytest -v` on ubuntu-latest, for pushes to `master` and for pull requests. The last run on `master` passed.
+- `tests/` holds 170 tests, including regression tests for cleanup on failure, CLI exit codes, the offline `.gitignore` fallback, name validation, hint/profile agreement, compose ports, legacy-console encoding safety, cancellable subprocess steps, stable profile numbers and the dev-requirements split. They check which files exist and which strings they hold.
+- `.github/workflows/ci.yml` runs `uv run ruff check .` and `uv run --dev pytest -v` on ubuntu-latest, for pushes to `master` and for pull requests.
 - The repository on GitHub: one star, no forks, no description and no tags.
 
 Absent, and not to be invented: no download counts, no usage numbers, no testimonials, no screenshots of the window, and no comparison with any other scaffolder. The tool has never been released, so there is nothing to count.

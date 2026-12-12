@@ -10,14 +10,37 @@ Author: aa.blinov
 """
 
 import sys
-import re
 import threading
-from PyQt5 import QtWidgets, QtGui, QtCore
+from PyQt6 import QtWidgets, QtGui, QtCore
 
-from profiles import ALL_PROFILES
-from setup_service import BASE_PATH, SetupService
+from profiles import ALL_PROFILES, number_for_slug
+from setup_service import SetupService, default_base_path, validate_project_name
+from setup_service import _INVALID_NAME_RE  # noqa: F401  (re-exported for tests)
 
-_INVALID_NAME_RE = re.compile(r'[\\/:*?"<>|]')
+PROFILE_HINTS: dict[str, str] = {
+    "basic": "Minimal Python project — main.py, tests, ruff, .gitignore.",
+    "data": "Jupyter Notebook + pandas + NumPy + matplotlib.",
+    "fastapi": "Async REST API with FastAPI, uvicorn, pytest + ASGI transport.",
+    "fastapi-db": "FastAPI + async SQLAlchemy 2.0 + Alembic migrations + aiosqlite.",
+    "flask": "Flask 3 app-factory pattern, Blueprint, pytest test_client.",
+    "streamlit": "Interactive dashboard — pandas + plotly, file upload, charts.",
+    "cli": "CLI tool with Typer, subcommands, Rich output.",
+    "telegram": "Telegram bot via aiogram 3 (async handlers).",
+    "discord": "Discord.py bot with Cogs architecture and .env token.",
+    "django": "Django project with settings split, apps/, Dockerfile.",
+    "grpc": "gRPC service with proto scaffold, servicer, client stub.",
+    "celery": "Celery worker + Redis broker, beat scheduler stub.",
+    "ml": "ML project — scikit-learn, pandas, NumPy, matplotlib, Jupyter, MLflow.",
+    "scraper": "Web scraper — httpx + BeautifulSoup + lxml.",
+    "pypi": "Publishable PyPI package — pyproject.toml, CHANGELOG, CI.",
+    "langchain": "LangChain agent — chains, tools, prompts, .env vars.",
+    "llama": "LlamaIndex RAG — indices, ingestion pipeline, ReActAgent.",
+    "mcp": "MCP server (Anthropic) with FastMCP tools and resources.",
+    "lambda": "AWS Lambda — SAM template, powertools Logger/Tracer, local invoke.",
+    "pytest-plugin": (
+        "pytest plugin — fixture, hook, pytest11 entry point, hatchling build."
+    ),
+}
 
 
 class OutputHighlighter(QtGui.QSyntaxHighlighter):
@@ -61,6 +84,12 @@ class ProjectSetupApp(QtWidgets.QWidget):
         self.project_type: int = 0
         self._cancel_event = threading.Event()
         self._setup_running = False
+        # Snapshots taken on the UI thread before the worker starts; the
+        # worker thread must never read widget state directly.
+        self._run_name: str = ""
+        self._run_profile_index: int = 0
+        self._run_base_path: str | None = None
+        self._run_open_editor: bool = True
         self.init_ui()
 
         # Connect signals to slots
@@ -88,14 +117,14 @@ class ProjectSetupApp(QtWidgets.QWidget):
         # Project type — show slug in brackets
         self.type_combo: QtWidgets.QComboBox = QtWidgets.QComboBox()
         self.type_combo.addItems(
-            [f"{i + 1} — {p.label}  [{p.slug}]" for i, p in enumerate(ALL_PROFILES)]
+            [f"{number_for_slug(p.slug)} — {p.label}  [{p.slug}]" for p in ALL_PROFILES]
         )
         self.type_combo.currentIndexChanged.connect(self._on_profile_changed)
         form_layout.addRow("Project Type:", self.type_combo)
 
         # Output directory with Browse button
         dir_layout: QtWidgets.QHBoxLayout = QtWidgets.QHBoxLayout()
-        self.dir_input: QtWidgets.QLineEdit = QtWidgets.QLineEdit(BASE_PATH)
+        self.dir_input: QtWidgets.QLineEdit = QtWidgets.QLineEdit(default_base_path())
         self.dir_input.setToolTip("Directory where the project folder will be created")
         browse_btn: QtWidgets.QPushButton = QtWidgets.QPushButton("Browse…")
         browse_btn.setFixedWidth(80)
@@ -162,21 +191,20 @@ class ProjectSetupApp(QtWidgets.QWidget):
     def apply_dark_theme(self) -> None:
         """Apply a dark theme in Material Design style."""
         dark_palette: QtGui.QPalette = QtGui.QPalette()
-        dark_palette.setColor(QtGui.QPalette.Window, QtGui.QColor(38, 50, 56))
-        dark_palette.setColor(QtGui.QPalette.WindowText, QtGui.QColor(255, 255, 255))
-        dark_palette.setColor(QtGui.QPalette.Base, QtGui.QColor(33, 33, 33))
-        dark_palette.setColor(QtGui.QPalette.AlternateBase, QtGui.QColor(38, 50, 56))
-        dark_palette.setColor(QtGui.QPalette.ToolTipBase, QtGui.QColor(255, 255, 255))
-        dark_palette.setColor(QtGui.QPalette.ToolTipText, QtGui.QColor(255, 255, 255))
-        dark_palette.setColor(QtGui.QPalette.Text, QtGui.QColor(255, 255, 255))
-        dark_palette.setColor(QtGui.QPalette.Button, QtGui.QColor(38, 50, 56))
-        dark_palette.setColor(QtGui.QPalette.ButtonText, QtGui.QColor(255, 255, 255))
-        dark_palette.setColor(QtGui.QPalette.BrightText, QtGui.QColor(255, 0, 0))
-        dark_palette.setColor(QtGui.QPalette.Link, QtGui.QColor(41, 128, 185))
-        dark_palette.setColor(QtGui.QPalette.Highlight, QtGui.QColor(41, 128, 185))
-        dark_palette.setColor(
-            QtGui.QPalette.HighlightedText, QtGui.QColor(255, 255, 255)
-        )
+        role = QtGui.QPalette.ColorRole
+        dark_palette.setColor(role.Window, QtGui.QColor(38, 50, 56))
+        dark_palette.setColor(role.WindowText, QtGui.QColor(255, 255, 255))
+        dark_palette.setColor(role.Base, QtGui.QColor(33, 33, 33))
+        dark_palette.setColor(role.AlternateBase, QtGui.QColor(38, 50, 56))
+        dark_palette.setColor(role.ToolTipBase, QtGui.QColor(255, 255, 255))
+        dark_palette.setColor(role.ToolTipText, QtGui.QColor(255, 255, 255))
+        dark_palette.setColor(role.Text, QtGui.QColor(255, 255, 255))
+        dark_palette.setColor(role.Button, QtGui.QColor(38, 50, 56))
+        dark_palette.setColor(role.ButtonText, QtGui.QColor(255, 255, 255))
+        dark_palette.setColor(role.BrightText, QtGui.QColor(255, 0, 0))
+        dark_palette.setColor(role.Link, QtGui.QColor(41, 128, 185))
+        dark_palette.setColor(role.Highlight, QtGui.QColor(41, 128, 185))
+        dark_palette.setColor(role.HighlightedText, QtGui.QColor(255, 255, 255))
         self.setPalette(dark_palette)
 
         # Set Fusion style
@@ -206,30 +234,8 @@ class ProjectSetupApp(QtWidgets.QWidget):
 
     def _on_profile_changed(self, index: int) -> None:
         """Update the hint label when the selected profile changes."""
-        _HINTS: dict[str, str] = {
-            "basic": "Minimal Python project — main.py, tests, ruff, .gitignore.",
-            "data": "Jupyter Notebook + pandas + matplotlib + seaborn.",
-            "fastapi": "Async REST API with FastAPI, uvicorn, pytest + ASGI transport.",
-            "fastapi-db": "FastAPI + async SQLAlchemy 2.0 + Alembic migrations + aiosqlite.",
-            "flask": "Flask 3 app-factory pattern, Blueprint, pytest test_client.",
-            "streamlit": "Interactive dashboard — pandas + plotly, file upload, charts.",
-            "cli": "CLI tool with Click, subcommands scaffold, rich output.",
-            "telegram": "Telegram bot via python-telegram-bot (async handlers).",
-            "discord": "Discord.py bot with Cogs architecture and .env token.",
-            "django": "Django project with settings split, apps/, Dockerfile.",
-            "grpc": "gRPC service with proto scaffold, servicer, client stub.",
-            "celery": "Celery worker + Redis broker, beat scheduler stub.",
-            "ml": "ML project — sklearn/torch, data/, models/, notebooks/.",
-            "scraper": "Web scraper — requests + BeautifulSoup + Playwright stub.",
-            "pypi": "Publishable PyPI package — pyproject.toml, CHANGELOG, CI.",
-            "langchain": "LangChain agent — chains, tools, prompts, .env vars.",
-            "llama": "LlamaIndex RAG — indices, ingestion pipeline, ReActAgent.",
-            "mcp": "MCP server (Anthropic) with FastMCP tools and resources.",
-            "lambda": "AWS Lambda — SAM template, powertools Logger/Tracer, local invoke.",
-            "pytest-plugin": "pytest plugin — fixture, hook, pytest11 entry point, hatchling build.",
-        }
         profile = ALL_PROFILES[index]
-        hint = _HINTS.get(profile.slug, "")
+        hint = PROFILE_HINTS.get(profile.slug, "")
         deps = profile.deps
         if deps:
             hint += "\nPackages: " + ",  ".join(deps)
@@ -250,18 +256,17 @@ class ProjectSetupApp(QtWidgets.QWidget):
         self.project_name = self.name_input.text().strip()
         self.project_type = self.type_combo.currentIndex() + 1
 
-        if not self.project_name:
-            QtWidgets.QMessageBox.warning(
-                self, "Input Error", "Please enter a project name."
-            )
+        error = validate_project_name(self.project_name)
+        if error:
+            QtWidgets.QMessageBox.warning(self, "Input Error", error)
             return
-        if _INVALID_NAME_RE.search(self.project_name) or ".." in self.project_name:
-            QtWidgets.QMessageBox.warning(
-                self,
-                "Input Error",
-                'Project name contains invalid characters (\\/:*?"<>| or ..).',
-            )
-            return
+
+        # Snapshot widget state here, on the UI thread; the worker thread
+        # below must not read widgets.
+        self._run_name = self.project_name
+        self._run_profile_index = self.project_type - 1
+        self._run_base_path = self.dir_input.text().strip() or None
+        self._run_open_editor = self.open_editor_check.isChecked()
 
         self._cancel_event.clear()
         self._setup_running = True
@@ -272,15 +277,15 @@ class ProjectSetupApp(QtWidgets.QWidget):
         threading.Thread(target=self.run_setup, daemon=True).start()
 
     def run_setup(self) -> None:
-        """Execute the project setup process via SetupService."""
+        """Execute the project setup process via SetupService (worker thread)."""
         service = SetupService(
-            project_name=self.project_name,
-            profile_index=self.project_type - 1,
+            project_name=self._run_name,
+            profile_index=self._run_profile_index,
             on_message=self.output_signal.emit,
             on_progress=self.progress_signal.emit,
             cancel_event=self._cancel_event,
-            base_path=self.dir_input.text().strip() or None,
-            open_editor=self.open_editor_check.isChecked(),
+            base_path=self._run_base_path,
+            open_editor=self._run_open_editor,
         )
         try:
             service.run()
@@ -290,12 +295,13 @@ class ProjectSetupApp(QtWidgets.QWidget):
 
 
 def main() -> None:
-    app: QtWidgets.QApplication = QtWidgets.QApplication(
-        sys.argv + ["-platform", "windows:darkmode=1"]
-    )
+    argv = list(sys.argv)
+    if sys.platform.startswith("win"):
+        argv += ["-platform", "windows:darkmode=1"]
+    app: QtWidgets.QApplication = QtWidgets.QApplication(argv)
     window: ProjectSetupApp = ProjectSetupApp()
     window.show()
-    sys.exit(app.exec_())
+    sys.exit(app.exec())
 
 
 if __name__ == "__main__":

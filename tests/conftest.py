@@ -1,7 +1,13 @@
+import os
 import sys
 import threading
+
+# The suite builds a real QApplication; force the offscreen platform unless
+# the caller chose one, so headless machines (CI) need no display.
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
 import pytest
-from PyQt5 import QtWidgets
+from PyQt6 import QtWidgets
 from app import ProjectSetupApp
 from profiles import ProfileContext
 from setup_service import SetupService

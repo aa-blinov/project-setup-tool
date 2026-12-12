@@ -50,12 +50,14 @@ class TestFlaskProfile:
         FlaskProfile().setup(str(tmp_path), ctx)
         content = (tmp_path / "requirements.txt").read_text()
         assert "flask" in content
-        assert "pytest" in content
+        assert "pytest" not in content
+        assert "pytest" in (tmp_path / "requirements-dev.txt").read_text()
 
-    def test_compose_exposes_port_8000(self, ctx, tmp_path):
+    def test_compose_exposes_port_5000(self, ctx, tmp_path):
         FlaskProfile().setup(str(tmp_path), ctx)
         content = (tmp_path / "docker-compose.yml").read_text()
-        assert "8000" in content
+        assert "5000" in content
+        assert "8000" not in content
 
 
 # ---------------------------------------------------------------------------

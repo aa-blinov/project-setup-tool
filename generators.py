@@ -27,17 +27,44 @@ def create_ruff_config(project_dir: str) -> None:
     )
 
 
+def _write_requirements(project_dir: str, filename: str, packages: list[str]) -> None:
+    """Write *packages* to *filename*, one per line, duplicates removed."""
+    seen: set[str] = set()
+    unique: list[str] = []
+    for pkg in packages:
+        pkg = pkg.strip()
+        if pkg and pkg not in seen:
+            seen.add(pkg)
+            unique.append(pkg)
+    content = "\n".join(unique) + ("\n" if unique else "")
+    _write(project_dir, filename, content)
+
+
 def create_requirements(project_dir: str, packages: list[str]) -> None:
-    """Write requirements.txt with one package per line."""
-    _write(project_dir, "requirements.txt", "\n".join(packages) + "\n")
+    """Write runtime dependencies to requirements.txt."""
+    _write_requirements(project_dir, "requirements.txt", packages)
+
+
+def create_dev_requirements(project_dir: str, packages: list[str]) -> None:
+    """Write test/dev dependencies to requirements-dev.txt.
+
+    Kept out of requirements.txt so Docker images built from the generated
+    project do not carry test tooling; the setup pipeline still installs
+    both files into the project venv.
+    """
+    _write_requirements(project_dir, "requirements-dev.txt", packages)
 
 
 def create_readme(project_dir: str, project_name: str, run_command: str) -> None:
     """Write README.md with How-to-Run and Docker sections."""
-    if "uvicorn" in run_command:
+    if "streamlit" in run_command:
+        docker_run = f"docker run -p 8501:8501 {project_name}\n"
+    elif "uvicorn" in run_command:
         docker_run = f"docker run -p 8000:8000 {project_name}\n"
     elif "jupyter" in run_command:
         docker_run = f"docker run -p 8888:8888 {project_name}\n"
+    elif "flask" in run_command:
+        docker_run = f"docker run -p 5000:5000 {project_name}\n"
     else:
         docker_run = f"docker run --rm {project_name}\n"
 
@@ -48,6 +75,8 @@ def create_readme(project_dir: str, project_name: str, run_command: str) -> None
         f"{run_command}\n"
         "\n"
         "## How to Run Tests\n"
+        "\n"
+        "pip install -r requirements-dev.txt\n"
         "\n"
         "pytest\n"
         "\n"
@@ -71,6 +100,7 @@ def create_docker_files(
     command: str | None,
     is_data_project: bool = False,
     is_fastapi: bool = False,
+    port: int | None = None,
 ) -> None:
     """Write Dockerfile and docker-compose.yml."""
     if is_data_project:
@@ -111,8 +141,9 @@ def create_docker_files(
     )
 
     compose = "services:\n  app:\n    build: .\n"
-    if is_fastapi:
-        compose += '    ports:\n      - "8000:8000"\n'
+    effective_port = port if port is not None else (8000 if is_fastapi else None)
+    if effective_port is not None:
+        compose += f'    ports:\n      - "{effective_port}:{effective_port}"\n'
     if command:
         compose += f"    command: {command}\n"
     _write(project_dir, "docker-compose.yml", compose)

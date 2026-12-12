@@ -1,6 +1,6 @@
 ---
 name: project-setup-tool
-description: A dark PyQt5 window over a terminal program. One palette, written out by hand in app.py, and the same three levels in the terminal.
+description: A dark PyQt6 window over a terminal program. One palette, written out by hand in app.py, and the same three levels in the terminal.
 colors:
   primary: "#2980b9"
   neutral-bg: "#263238"

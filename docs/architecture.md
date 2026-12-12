@@ -5,7 +5,7 @@ How `project-setup-tool` is put together.
 ## The shape
 
 The tool is a flat set of modules at the root of the repository, with one
-pipeline in the middle and two front ends around it. The window is PyQt5,
+pipeline in the middle and two front ends around it. The window is PyQt6,
 the terminal program is argparse, and neither of them holds any of the
 work.
 
@@ -25,13 +25,13 @@ name + profile
 
 | Module | What it is responsible for |
 | --- | --- |
-| `app.py` | The PyQt5 window: the form, the profile drop-down, the output console, the progress bar, the dark palette. |
-| `cli.py` | The argparse front end: `--list`, `--no-editor`, the positional `NAME` and `PROFILE`, and the ANSI colouring of the messages. |
+| `app.py` | The PyQt6 window: the form, the profile drop-down, the output console, the progress bar, the dark palette. |
+| `cli.py` | The argparse front end: `--list`, `--no-editor`, `--dir`, the positional `NAME` and `PROFILE`, and the ANSI colouring of the messages. |
 | `setup_service.py` | The pipeline. Nine steps, no Qt import, and the only module that runs `uv`, `git` and `requests`. |
 | `profiles.py` | `BaseProfile`, `ProfileContext`, the 20 profile classes and the `ALL_PROFILES` registry. |
 | `generators.py` | The writers the profiles share: README, Dockerfile, compose file, requirements, ruff, VS Code settings. |
 | `editor.py` | The editor search and the system file-explorer fallback. |
-| `tests/` | The suite: five files over the profiles, the generators, the command line, the name validation and the subprocess calls. |
+| `tests/` | The suite: seven files over the profiles, the generators, the command line, the name validation, the subprocess calls and the reliability regressions. |
 
 ## The data flow
 
@@ -66,7 +66,7 @@ subprocess call in the tool lives in `setup_service.py` or `editor.py`.
 ### The pipeline does not import Qt
 
 `setup_service.py` imports `requests`, `os`, `subprocess` and `threading`,
-and nothing from PyQt5. The command line and the tests import it without
+and nothing from PyQt6. The command line and the tests import it without
 a display, and the pipeline is the unit both front ends share. A module
 that needs Qt cannot be tested on a machine without one.
 
@@ -91,23 +91,26 @@ the order is written down.
 
 A label, a slug and a list of dependencies, plus a `setup` method that
 writes the files. The tests require the slug to be unique, lowercase, and
-alphanumeric apart from hyphens. The dependencies are written into
-`requirements.txt` together with `_BASE_TEST_DEPS`, the six test packages
-that every generated project gets whether it needs them or not.
+alphanumeric apart from hyphens. The runtime dependencies are written into
+`requirements.txt`; `_BASE_TEST_DEPS`, the six test packages every generated
+project gets, go into `requirements-dev.txt`, which the pipeline also
+installs into the venv but Docker images never copy.
 
 ### The `.gitignore` comes over the network
 
 The file is fetched from `raw.githubusercontent.com` with a 10 second
-timeout, and a status other than 200 stops the run. The alternative, a
-copy of the file in the repository, was not taken, and the tool has no
-offline path.
+timeout. When the download fails or answers with a status other than 200,
+a built-in Python template is written instead and the run continues, so
+the setup has an offline path.
 
 ### Failure is a message, not an exit code
 
-`SetupService.run` catches every exception and turns it into a message.
-The command line therefore exits 0 even when the pipeline failed, and the
-window shows the same message in its console. The cost is that a script
-cannot tell a failed run from a successful one by the exit status.
+`SetupService.run` catches every exception, turns it into a message and
+returns `False`; the directory the run created is removed again, so a
+retry works. The command line maps that to exit codes (0, 1, 130 on
+cancel), and the window shows the same message in its console. Steps that
+shell out are cancellable while they run: the cancel event is polled and
+the child process is killed.
 
 ## Boundaries
 
@@ -123,6 +126,8 @@ cannot tell a failed run from a successful one by the exit status.
 - **`cli.py` holds the presentation.** The terminal program parses
   arguments, resolves a profile and prints; it does not scaffold anything
   itself.
-- **The profile list is written down once.** A new profile is a class and
-  one line in `ALL_PROFILES`. The window and the command line read that
-  list, so neither has to be touched.
+- **The profile list is written down once.** A new profile is a class, one
+  line in `ALL_PROFILES` and one entry in `PROFILE_NUMBERS`, which pins the
+  user-facing number to the slug so reordering the list cannot renumber
+  anything. The window and the command line read that list, so neither has
+  to be touched.

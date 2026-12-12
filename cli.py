@@ -9,6 +9,7 @@ Non-interactive, profile by slug:
     uv run pst-cli my-api fastapi
     uv run pst-cli my-bot telegram
     uv run pst-cli ml-exp  ml
+    uv run pst-cli my-api fastapi --dir .
 
 Non-interactive, profile by number (1-based):
     uv run pst-cli my-api 3
@@ -20,14 +21,16 @@ List available profiles:
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 import threading
 
-from profiles import ALL_PROFILES
-from setup_service import SetupService
-
-_INVALID_NAME_RE = re.compile(r'[\\/:*?"<>|]')
+from profiles import (
+    ALL_PROFILES,
+    index_for_number,
+    index_for_slug,
+    number_for_slug,
+)
+from setup_service import SetupService, validate_project_name
 
 # ── ANSI colour helpers ────────────────────────────────────────────────────────
 _USE_COLOUR = sys.stdout.isatty()
@@ -59,25 +62,20 @@ def _dim(msg: str) -> str:
 
 # ── Profile lookup ─────────────────────────────────────────────────────────────
 
-_SLUG_MAP: dict[str, int] = {p.slug: i for i, p in enumerate(ALL_PROFILES)}
-
 
 def _resolve_profile(value: str) -> int | None:
-    """Return 0-based index from a slug or 1-based number string, or None."""
+    """Return 0-based index from a slug or a stable 1-based number, or None."""
     if value.isdigit():
-        n = int(value)
-        if 1 <= n <= len(ALL_PROFILES):
-            return n - 1
-        return None
-    return _SLUG_MAP.get(value.lower())
+        return index_for_number(int(value))
+    return index_for_slug(value.lower())
 
 
 def _list_profiles() -> None:
     slugs = [p.slug for p in ALL_PROFILES]
     max_slug = max(len(s) for s in slugs)
     print(_bold("Available profiles:\n"))
-    for i, p in enumerate(ALL_PROFILES, 1):
-        num = _c("33", f"{i:>2}")
+    for p in ALL_PROFILES:
+        num = _c("33", f"{number_for_slug(p.slug) or 0:>2}")
         slug = _c("36", p.slug.ljust(max_slug))
         print(f"  {num}  {slug}  {p.label}")
     print()
@@ -90,11 +88,7 @@ def _list_profiles() -> None:
 
 
 def _validate_name(name: str) -> str | None:
-    if not name:
-        return "Project name cannot be empty."
-    if _INVALID_NAME_RE.search(name) or ".." in name:
-        return 'Project name contains invalid characters (\\/:*?"<>| or ..).'
-    return None
+    return validate_project_name(name)
 
 
 # ── Interactive prompts ────────────────────────────────────────────────────────
@@ -105,7 +99,8 @@ def _prompt_name() -> str:
         try:
             name = input(_bold("  Project name: ")).strip()
         except EOFError:
-            sys.exit(0)
+            print(_info("\n  · Cancelled."))
+            sys.exit(130)
         msg = _validate_name(name)
         if msg:
             print(_err(f"  ✗ {msg}"))
@@ -123,7 +118,8 @@ def _prompt_profile() -> int:
                 _bold(f"  Profile (slug or 1-{len(ALL_PROFILES)}, default basic): ")
             ).strip()
         except EOFError:
-            sys.exit(0)
+            print(_info("\n  · Cancelled."))
+            sys.exit(130)
         if not raw:
             return 0
         idx = _resolve_profile(raw)
@@ -137,22 +133,36 @@ def _prompt_profile() -> int:
 # ── Output callbacks ───────────────────────────────────────────────────────────
 
 
+def _print_line(text: str, end: str = "\n") -> None:
+    """Print *text*, falling back to ASCII replacement on legacy consoles.
+
+    Windows consoles may use a legacy code page (e.g. cp1251) that cannot
+    encode the check/cross symbols; reporting must never crash the run.
+    """
+    try:
+        print(text, end=end, flush=end != "\n")
+    except UnicodeEncodeError:
+        print(
+            text.encode("ascii", "replace").decode("ascii"), end=end, flush=end != "\n"
+        )
+
+
 def _on_message(msg: str) -> None:
     if msg.startswith("SUCCESS:"):
-        print(_ok(f"  ✓ {msg.removeprefix('SUCCESS:').strip()}"))
+        _print_line(_ok(f"  ✓ {msg.removeprefix('SUCCESS:').strip()}"))
     elif msg.startswith("ERROR:"):
-        print(_err(f"  ✗ {msg.removeprefix('ERROR:').strip()}"))
+        _print_line(_err(f"  ✗ {msg.removeprefix('ERROR:').strip()}"))
     elif msg.startswith("INFO:"):
-        print(_info(f"  · {msg.removeprefix('INFO:').strip()}"))
+        _print_line(_info(f"  · {msg.removeprefix('INFO:').strip()}"))
     else:
-        print(f"    {msg}")
+        _print_line(f"    {msg}")
 
 
 def _on_progress(value: int) -> None:
     filled = value // 5
     bar = "█" * filled + "░" * (20 - filled)
     end = "\n" if value >= 100 else "\r"
-    print(f"  [{bar}] {value:3d}%", end=end, flush=True)
+    _print_line(f"  [{bar}] {value:3d}%", end=end)
 
 
 # ── Argument parser ────────────────────────────────────────────────────────────
@@ -178,7 +188,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "  uv run pst-cli my-api fastapi          FastAPI project\n"
             "  uv run pst-cli my-bot telegram         Telegram bot\n"
             "  uv run pst-cli ml-exp ml --no-editor   ML project, skip editor\n"
-            "  uv run pst-cli my-api 3                profile by number also works"
+            "  uv run pst-cli my-api 3                profile by number also works\n"
+            "  uv run pst-cli my-api fastapi --dir .  create in the current directory"
         ),
     )
     parser.add_argument("name", nargs="?", metavar="NAME", help="Project name.")
@@ -199,19 +210,38 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Skip opening the project in an editor.",
     )
+    parser.add_argument(
+        "--dir",
+        metavar="DIR",
+        default=None,
+        help=(
+            "Base directory for the new project "
+            "(default: PROJECT_BASE_PATH or ~/projects)."
+        ),
+    )
     return parser
 
 
 # ── Entry point ────────────────────────────────────────────────────────────────
 
 
-def main() -> None:
+def _ensure_utf8_output() -> None:
+    """Make stdout/stderr UTF-8 so status symbols survive legacy consoles."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
+def main() -> int:
+    _ensure_utf8_output()
     parser = _build_parser()
     args = parser.parse_args()
 
     if args.list:
         _list_profiles()
-        return
+        return 0
 
     interactive = args.name is None
 
@@ -248,11 +278,13 @@ def main() -> None:
             on_progress=_on_progress,
             cancel_event=threading.Event(),
             open_editor=not args.no_editor,
+            base_path=args.dir,
         )
-        service.run()
+        return 0 if service.run() else 1
     except KeyboardInterrupt:
         print(_info("\n  · Cancelled."))
+        return 130
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

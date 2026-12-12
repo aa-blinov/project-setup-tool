@@ -13,10 +13,12 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Callable
 
+from generators import _write
 from generators import (
     create_readme as _gen_readme,
     create_docker_files as _gen_docker,
     create_requirements as _gen_reqs,
+    create_dev_requirements as _gen_dev_reqs,
 )
 
 # ---------------------------------------------------------------------------
@@ -31,14 +33,6 @@ _BASE_TEST_DEPS: list[str] = [
     "pytest-asyncio",
     "pytest-profiling",
 ]
-
-
-def _write(project_dir: str, relative_path: str, content: str) -> None:
-    """Write *content* to *relative_path* inside *project_dir*, creating parents."""
-    full = os.path.join(project_dir, *relative_path.split("/"))
-    os.makedirs(os.path.dirname(full), exist_ok=True)
-    with open(full, "w", encoding="utf-8") as fh:
-        fh.write(content)
 
 
 # ---------------------------------------------------------------------------
@@ -65,13 +59,21 @@ class ProfileContext:
         command: str | None,
         is_data_project: bool = False,
         is_fastapi: bool = False,
+        port: int | None = None,
     ) -> None:
         _gen_docker(
-            project_dir, command, is_data_project=is_data_project, is_fastapi=is_fastapi
+            project_dir,
+            command,
+            is_data_project=is_data_project,
+            is_fastapi=is_fastapi,
+            port=port,
         )
 
     def create_requirements(self, project_dir: str, packages: list) -> None:
         _gen_reqs(project_dir, packages)
+
+    def create_dev_requirements(self, project_dir: str, packages: list) -> None:
+        _gen_dev_reqs(project_dir, packages)
 
 
 class BaseProfile(ABC):
@@ -110,7 +112,8 @@ class BasicPythonProfile(BaseProfile):
         )
         ctx.create_readme(project_dir, "python app/main.py")
         ctx.create_docker_files(project_dir, "python app/main.py")
-        ctx.create_requirements(project_dir, self.deps + _BASE_TEST_DEPS)
+        ctx.create_requirements(project_dir, self.deps)
+        ctx.create_dev_requirements(project_dir, _BASE_TEST_DEPS)
         ctx.emit("SUCCESS: Basic Python project set up.")
 
 
@@ -154,7 +157,8 @@ class DataAnalyticsProfile(BaseProfile):
         )
         ctx.create_readme(project_dir, "jupyter notebook notebooks/analysis.ipynb")
         ctx.create_docker_files(project_dir, None, is_data_project=True)
-        ctx.create_requirements(project_dir, self.deps + _BASE_TEST_DEPS)
+        ctx.create_requirements(project_dir, self.deps)
+        ctx.create_dev_requirements(project_dir, _BASE_TEST_DEPS)
         ctx.emit("SUCCESS: Data Analytics project set up.")
 
 
@@ -192,7 +196,8 @@ class FastAPIProfile(BaseProfile):
             "uvicorn app.main:app --host 0.0.0.0 --port 8000",
             is_fastapi=True,
         )
-        ctx.create_requirements(project_dir, self.deps + _BASE_TEST_DEPS)
+        ctx.create_requirements(project_dir, self.deps)
+        ctx.create_dev_requirements(project_dir, _BASE_TEST_DEPS)
         ctx.emit("SUCCESS: FastAPI project set up.")
 
 
@@ -250,7 +255,8 @@ class CLIToolProfile(BaseProfile):
         )
         ctx.create_readme(project_dir, "python app/main.py --help")
         ctx.create_docker_files(project_dir, "python app/main.py")
-        ctx.create_requirements(project_dir, self.deps + _BASE_TEST_DEPS)
+        ctx.create_requirements(project_dir, self.deps)
+        ctx.create_dev_requirements(project_dir, _BASE_TEST_DEPS)
         ctx.emit("SUCCESS: CLI Tool project set up.")
 
 
@@ -324,7 +330,8 @@ class TelegramBotProfile(BaseProfile):
             "    restart: unless-stopped\n",
         )
         ctx.create_readme(project_dir, "python bot/main.py")
-        ctx.create_requirements(project_dir, self.deps + _BASE_TEST_DEPS)
+        ctx.create_requirements(project_dir, self.deps)
+        ctx.create_dev_requirements(project_dir, _BASE_TEST_DEPS)
         ctx.emit("SUCCESS: Telegram Bot project set up.")
 
 
@@ -463,9 +470,10 @@ class DjangoProfile(BaseProfile):
         ctx.create_docker_files(
             project_dir,
             "gunicorn config.wsgi:application --bind 0.0.0.0:8000",
-            is_fastapi=True,  # reuse port-8000 flag
+            port=8000,
         )
-        ctx.create_requirements(project_dir, self.deps + _BASE_TEST_DEPS)
+        ctx.create_requirements(project_dir, self.deps)
+        ctx.create_dev_requirements(project_dir, _BASE_TEST_DEPS)
         ctx.emit("SUCCESS: Django Web App project set up.")
 
 
@@ -530,7 +538,8 @@ class GRPCServiceProfile(BaseProfile):
         )
         ctx.create_readme(project_dir, "python app/server.py")
         ctx.create_docker_files(project_dir, "python app/server.py")
-        ctx.create_requirements(project_dir, self.deps + _BASE_TEST_DEPS)
+        ctx.create_requirements(project_dir, self.deps)
+        ctx.create_dev_requirements(project_dir, _BASE_TEST_DEPS)
         ctx.emit("SUCCESS: gRPC Service project set up.")
 
 
@@ -612,7 +621,8 @@ class CeleryWorkerProfile(BaseProfile):
             "      - redis\n",
         )
         ctx.create_readme(project_dir, "celery -A app.celery worker --loglevel=info")
-        ctx.create_requirements(project_dir, self.deps + _BASE_TEST_DEPS)
+        ctx.create_requirements(project_dir, self.deps)
+        ctx.create_dev_requirements(project_dir, _BASE_TEST_DEPS)
         ctx.emit("SUCCESS: Celery Worker project set up.")
 
 
@@ -709,7 +719,8 @@ class MLProjectProfile(BaseProfile):
         )
         ctx.create_readme(project_dir, "python src/train.py")
         ctx.create_docker_files(project_dir, None, is_data_project=True)
-        ctx.create_requirements(project_dir, self.deps + _BASE_TEST_DEPS)
+        ctx.create_requirements(project_dir, self.deps)
+        ctx.create_dev_requirements(project_dir, _BASE_TEST_DEPS)
         ctx.emit("SUCCESS: ML Project set up.")
 
 
@@ -753,7 +764,8 @@ class ScraperProfile(BaseProfile):
         )
         ctx.create_readme(project_dir, "python app/scraper.py")
         ctx.create_docker_files(project_dir, "python app/scraper.py")
-        ctx.create_requirements(project_dir, self.deps + _BASE_TEST_DEPS)
+        ctx.create_requirements(project_dir, self.deps)
+        ctx.create_dev_requirements(project_dir, _BASE_TEST_DEPS)
         ctx.emit("SUCCESS: Web Scraper project set up.")
 
 
@@ -817,7 +829,8 @@ class PyPIPackageProfile(BaseProfile):
             project_dir,
             f'python -c "from {pkg_name}.main import greet; print(greet())"',
         )
-        ctx.create_requirements(project_dir, self.deps + _BASE_TEST_DEPS)
+        ctx.create_requirements(project_dir, self.deps)
+        ctx.create_dev_requirements(project_dir, _BASE_TEST_DEPS)
         ctx.emit("SUCCESS: PyPI Package project set up.")
 
 
@@ -927,7 +940,8 @@ class LangChainAgentProfile(BaseProfile):
         )
         ctx.create_readme(project_dir, "python app/agent.py")
         ctx.create_docker_files(project_dir, "python app/agent.py")
-        ctx.create_requirements(project_dir, self.deps + _BASE_TEST_DEPS)
+        ctx.create_requirements(project_dir, self.deps)
+        ctx.create_dev_requirements(project_dir, _BASE_TEST_DEPS)
         ctx.emit("SUCCESS: LangChain Agent project set up.")
 
 
@@ -1002,10 +1016,8 @@ class LlamaIndexAgentProfile(BaseProfile):
         _write(project_dir, ".env.example", "OPENAI_API_KEY=sk-...\n")
         ctx.create_readme(project_dir, "python app/agent.py")
         ctx.create_docker_files(project_dir, "python app/agent.py")
-        ctx.create_requirements(
-            project_dir,
-            self.deps + _BASE_TEST_DEPS,
-        )
+        ctx.create_requirements(project_dir, self.deps)
+        ctx.create_dev_requirements(project_dir, _BASE_TEST_DEPS)
         ctx.emit("SUCCESS: LlamaIndex Agent project set up.")
 
 
@@ -1070,11 +1082,14 @@ class FlaskProfile(BaseProfile):
             "    assert resp.status_code == 200\n"
             "    assert resp.get_json()['status'] == 'ok'\n",
         )
-        ctx.create_readme(project_dir, "flask --app app.main run")
+        ctx.create_readme(project_dir, "flask --app app.main run --port 5000")
         ctx.create_docker_files(
-            project_dir, "flask --app app.main run --host 0.0.0.0", is_fastapi=True
+            project_dir,
+            "flask --app app.main run --host 0.0.0.0 --port 5000",
+            port=5000,
         )
-        ctx.create_requirements(project_dir, self.deps + _BASE_TEST_DEPS)
+        ctx.create_requirements(project_dir, self.deps)
+        ctx.create_dev_requirements(project_dir, _BASE_TEST_DEPS)
         ctx.emit("SUCCESS: Flask Web App project set up.")
 
 
@@ -1095,7 +1110,7 @@ class StreamlitProfile(BaseProfile):
             "import plotly.express as px\n"
             "\n"
             "st.set_page_config(page_title='Dashboard', layout='wide')\n"
-            "st.title('📊 Dashboard')\n"
+            "st.title('Dashboard')\n"
             "\n"
             "uploaded = st.file_uploader('Upload a CSV', type='csv')\n"
             "if uploaded:\n"
@@ -1121,9 +1136,10 @@ class StreamlitProfile(BaseProfile):
         ctx.create_docker_files(
             project_dir,
             "streamlit run app/main.py --server.port 8501 --server.address 0.0.0.0",
-            is_fastapi=True,
+            port=8501,
         )
-        ctx.create_requirements(project_dir, self.deps + _BASE_TEST_DEPS)
+        ctx.create_requirements(project_dir, self.deps)
+        ctx.create_dev_requirements(project_dir, _BASE_TEST_DEPS)
         ctx.emit("SUCCESS: Streamlit Dashboard project set up.")
 
 
@@ -1173,7 +1189,8 @@ class MCPServerProfile(BaseProfile):
         )
         ctx.create_readme(project_dir, "python app/server.py")
         ctx.create_docker_files(project_dir, "python app/server.py")
-        ctx.create_requirements(project_dir, self.deps + _BASE_TEST_DEPS)
+        ctx.create_requirements(project_dir, self.deps)
+        ctx.create_dev_requirements(project_dir, _BASE_TEST_DEPS)
         ctx.emit("SUCCESS: MCP Server project set up.")
 
 
@@ -1242,7 +1259,8 @@ class DiscordBotProfile(BaseProfile):
         _write(project_dir, ".env.example", "DISCORD_TOKEN=your-bot-token-here\n")
         ctx.create_readme(project_dir, "python bot/main.py")
         ctx.create_docker_files(project_dir, "python bot/main.py")
-        ctx.create_requirements(project_dir, self.deps + _BASE_TEST_DEPS)
+        ctx.create_requirements(project_dir, self.deps)
+        ctx.create_dev_requirements(project_dir, _BASE_TEST_DEPS)
         ctx.emit("SUCCESS: Discord Bot project set up.")
 
 
@@ -1487,7 +1505,8 @@ class FastAPISQLProfile(BaseProfile):
             "uvicorn app.main:app --host 0.0.0.0 --port 8000",
             is_fastapi=True,
         )
-        ctx.create_requirements(project_dir, self.deps + _BASE_TEST_DEPS)
+        ctx.create_requirements(project_dir, self.deps)
+        ctx.create_dev_requirements(project_dir, _BASE_TEST_DEPS)
         ctx.emit("SUCCESS: FastAPI + SQLAlchemy + Alembic project set up.")
 
 
@@ -1620,7 +1639,8 @@ class AWSLambdaProfile(BaseProfile):
             "AWS_DEFAULT_REGION=us-east-1\n",
         )
         ctx.create_readme(project_dir, "sam local start-api")
-        ctx.create_requirements(project_dir, self.deps + _BASE_TEST_DEPS)
+        ctx.create_requirements(project_dir, self.deps)
+        ctx.create_dev_requirements(project_dir, _BASE_TEST_DEPS)
         ctx.emit("SUCCESS: AWS Lambda project set up.")
 
 
@@ -1710,7 +1730,8 @@ class PytestPluginProfile(BaseProfile):
             "# Changelog\n\n## [0.1.0] - Unreleased\n\n### Added\n\n- Initial release.\n",
         )
         ctx.create_readme(project_dir, "pytest --co -q")
-        ctx.create_requirements(project_dir, self.deps + _BASE_TEST_DEPS)
+        ctx.create_requirements(project_dir, self.deps)
+        ctx.create_dev_requirements(project_dir, _BASE_TEST_DEPS)
         ctx.emit("SUCCESS: pytest Plugin project set up.")
 
 
@@ -1740,3 +1761,47 @@ ALL_PROFILES: list[type[BaseProfile]] = [
     AWSLambdaProfile,
     PytestPluginProfile,
 ]
+
+# User-facing profile numbers are pinned to slugs, not to positions in
+# ALL_PROFILES, so reordering that list cannot renumber a profile in the
+# CLI or the window. A new profile gets the next free number here.
+PROFILE_NUMBERS: dict[str, int] = {
+    "basic": 1,
+    "data": 2,
+    "fastapi": 3,
+    "fastapi-db": 4,
+    "flask": 5,
+    "streamlit": 6,
+    "cli": 7,
+    "telegram": 8,
+    "discord": 9,
+    "django": 10,
+    "grpc": 11,
+    "celery": 12,
+    "ml": 13,
+    "scraper": 14,
+    "pypi": 15,
+    "langchain": 16,
+    "llama": 17,
+    "mcp": 18,
+    "lambda": 19,
+    "pytest-plugin": 20,
+}
+
+
+def number_for_slug(slug: str) -> int | None:
+    """Return the stable user-facing number for *slug*, if any."""
+    return PROFILE_NUMBERS.get(slug)
+
+
+def index_for_number(number: int) -> int | None:
+    """Return the ALL_PROFILES index for a stable profile *number*."""
+    slug = next((s for s, n in PROFILE_NUMBERS.items() if n == number), None)
+    if slug is None:
+        return None
+    return index_for_slug(slug)
+
+
+def index_for_slug(slug: str) -> int | None:
+    """Return the ALL_PROFILES index for *slug* (case-sensitive), if any."""
+    return next((i for i, p in enumerate(ALL_PROFILES) if p.slug == slug), None)
