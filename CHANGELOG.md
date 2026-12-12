@@ -41,6 +41,16 @@ All notable changes to project-setup-tool. Versions are ordered newest first.
 
 ### Fixed
 
+- Seven profile templates updated to the current library APIs after an
+  audit against the latest releases: LangChain (`create_agent` instead of
+  the removed `AgentExecutor`), LlamaIndex (`FunctionAgent` instead of
+  `ReActAgent`), MCP SDK 2.x (`MCPServer` instead of `FastMCP`), Lambda
+  (`aws-lambda-powertools[tracer]`, without which `Tracer` fails to
+  import), Django (missing `TEMPLATES` setting, which made even
+  `manage.py check` fail), and the PyPI/pytest-plugin templates (src layout
+  not on the test path, and a marker test that relied on an old pytest
+  internal). Streamlit's deprecated `use_container_width` became
+  `width="stretch"`.
 - Cancellation now takes effect while a step is running: a long
   `uv pip install` is killed when the run is aborted, instead of running
   to the end and only then stopping.

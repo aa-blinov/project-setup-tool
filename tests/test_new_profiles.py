@@ -190,10 +190,10 @@ class TestMCPServerProfile:
         assert (tmp_path / "requirements.txt").exists()
         assert (tmp_path / "README.md").exists()
 
-    def test_server_uses_fastmcp(self, ctx, tmp_path):
+    def test_server_uses_mcpserver(self, ctx, tmp_path):
         MCPServerProfile().setup(str(tmp_path), ctx)
         content = (tmp_path / "app" / "server.py").read_text()
-        assert "FastMCP" in content
+        assert "MCPServer" in content
         assert "@mcp.tool()" in content
 
     def test_server_has_resource(self, ctx, tmp_path):
@@ -316,7 +316,8 @@ class TestAWSLambdaProfile:
 
     def test_deps_class_attribute(self):
         assert "boto3" in AWSLambdaProfile.deps
-        assert "aws-lambda-powertools" in AWSLambdaProfile.deps
+        # The [tracer] extra pulls in aws-xray-sdk, which Tracer needs.
+        assert "aws-lambda-powertools[tracer]" in AWSLambdaProfile.deps
 
 
 # ---------------------------------------------------------------------------

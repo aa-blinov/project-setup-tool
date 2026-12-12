@@ -396,6 +396,21 @@ class DjangoProfile(BaseProfile):
             "\n"
             'ROOT_URLCONF = "config.urls"\n'
             "\n"
+            "TEMPLATES = [\n"
+            "    {\n"
+            '        "BACKEND": "django.template.backends.django.DjangoTemplates",\n'
+            '        "DIRS": [],\n'
+            '        "APP_DIRS": True,\n'
+            '        "OPTIONS": {\n'
+            '            "context_processors": [\n'
+            '                "django.template.context_processors.request",\n'
+            '                "django.contrib.auth.context_processors.auth",\n'
+            '                "django.contrib.messages.context_processors.messages",\n'
+            "            ],\n"
+            "        },\n"
+            "    },\n"
+            "]\n"
+            "\n"
             "DATABASES = {\n"
             '    "default": {\n'
             '        "ENGINE": "django.db.backends.sqlite3",\n'
@@ -465,6 +480,11 @@ class DjangoProfile(BaseProfile):
             "SECRET_KEY=change-me-in-production\n"
             "DEBUG=True\n"
             "DATABASE_URL=sqlite:///db.sqlite3\n",
+        )
+        _write(
+            project_dir,
+            "pytest.ini",
+            "[pytest]\nDJANGO_SETTINGS_MODULE = config.settings\npythonpath = .\n",
         )
         ctx.create_readme(project_dir, "python manage.py runserver")
         ctx.create_docker_files(
@@ -818,7 +838,10 @@ class PyPIPackageProfile(BaseProfile):
             f'Homepage = "https://github.com/your-username/{ctx.project_name}"\n'
             "\n"
             "[tool.hatch.build.targets.wheel]\n"
-            f'packages = ["src/{pkg_name}"]\n',
+            f'packages = ["src/{pkg_name}"]\n'
+            "\n"
+            "[tool.pytest.ini_options]\n"
+            'pythonpath = ["src"]\n',
         )
         _write(
             project_dir,
@@ -838,10 +861,10 @@ class LangChainAgentProfile(BaseProfile):
     label = "LangChain Agent"
     slug = "langchain"
     deps = [
-        "langchain",
-        "langchain-openai",
+        "langchain>=1.0",
+        "langchain-openai>=1.0",
         "langchain-community",
-        "langchain-core",
+        "langchain-core>=1.0",
         "python-dotenv",
     ]
 
@@ -853,8 +876,7 @@ class LangChainAgentProfile(BaseProfile):
             "import os\n"
             "from dotenv import load_dotenv\n"
             "from langchain_openai import ChatOpenAI\n"
-            "from langchain.agents import AgentExecutor, create_tool_calling_agent\n"
-            "from langchain_core.prompts import ChatPromptTemplate\n"
+            "from langchain.agents import create_agent\n"
             "from app.tools.example import get_current_time\n"
             "\n"
             "load_dotenv()\n"
@@ -880,21 +902,20 @@ class LangChainAgentProfile(BaseProfile):
             "    )\n"
             "\n"
             "\n"
-            "def build_agent() -> AgentExecutor:\n"
-            "    tools = [get_current_time]\n"
-            "    prompt = ChatPromptTemplate.from_messages([\n"
-            "        ('system', 'You are a helpful assistant.'),\n"
-            "        ('human', '{input}'),\n"
-            "        ('placeholder', '{agent_scratchpad}'),\n"
-            "    ])\n"
-            "    agent = create_tool_calling_agent(_build_llm(), tools, prompt)\n"
-            "    return AgentExecutor(agent=agent, tools=tools, verbose=True)\n"
+            "def build_agent():\n"
+            "    return create_agent(\n"
+            "        _build_llm(),\n"
+            "        tools=[get_current_time],\n"
+            "        system_prompt='You are a helpful assistant.',\n"
+            "    )\n"
             "\n"
             "\n"
             "if __name__ == '__main__':\n"
-            "    executor = build_agent()\n"
-            "    result = executor.invoke({'input': 'What time is it?'})\n"
-            "    print(result['output'])\n",
+            "    agent = build_agent()\n"
+            "    result = agent.invoke(\n"
+            "        {'messages': [{'role': 'user', 'content': 'What time is it?'}]}\n"
+            "    )\n"
+            "    print(result['messages'][-1].content)\n",
         )
         _write(project_dir, "app/tools/__init__.py", "")
         _write(
@@ -917,11 +938,10 @@ class LangChainAgentProfile(BaseProfile):
             "from app.agent import build_agent\n"
             "\n"
             "\n"
-            "def test_build_agent_returns_executor():\n"
-            "    from langchain.agents import AgentExecutor\n"
-            '    with patch("app.agent.ChatOpenAI"):\n'
+            "def test_build_agent_returns_agent():\n"
+            '    with patch("app.agent.ChatOpenAI"), patch("app.agent.create_agent"):\n'
             "        agent = build_agent()\n"
-            "    assert isinstance(agent, AgentExecutor)\n",
+            "    assert agent is not None\n",
         )
         _write(
             project_dir,
@@ -949,7 +969,7 @@ class LlamaIndexAgentProfile(BaseProfile):
     label = "LlamaIndex Agent"
     slug = "llama"
     deps = [
-        "llama-index",
+        "llama-index>=0.12",
         "llama-index-llms-openai",
         "llama-index-embeddings-openai",
         "python-dotenv",
@@ -966,15 +986,16 @@ class LlamaIndexAgentProfile(BaseProfile):
             "from dotenv import load_dotenv\n"
             "from llama_index.core import VectorStoreIndex, SimpleDirectoryReader, Settings\n"
             "from llama_index.llms.openai import OpenAI\n"
-            "from llama_index.core.agent import ReActAgent\n"
+            "from llama_index.core.agent.workflow import FunctionAgent\n"
             "from llama_index.core.tools import QueryEngineTool, ToolMetadata\n"
             "\n"
             "load_dotenv()\n"
             "\n"
             "\n"
-            'def build_agent(data_dir: str = "data") -> ReActAgent:\n'
-            '    """Build a ReAct agent backed by an indexed document store."""\n'
-            '    Settings.llm = OpenAI(model="gpt-4o-mini")\n'
+            'def build_agent(data_dir: str = "data") -> FunctionAgent:\n'
+            '    """Build a function agent backed by an indexed document store."""\n'
+            '    llm = OpenAI(model="gpt-4o-mini")\n'
+            "    Settings.llm = llm\n"
             "    documents = SimpleDirectoryReader(data_dir).load_data()\n"
             "    index = VectorStoreIndex.from_documents(documents)\n"
             "    query_engine = index.as_query_engine()\n"
@@ -985,13 +1006,22 @@ class LlamaIndexAgentProfile(BaseProfile):
             '            description="Search through the indexed documents.",\n'
             "        ),\n"
             "    )\n"
-            "    return ReActAgent.from_tools([tool], verbose=True)\n"
+            "    return FunctionAgent(\n"
+            '        name="document-qa",\n'
+            "        tools=[tool],\n"
+            "        llm=llm,\n"
+            "        verbose=True,\n"
+            "    )\n"
             "\n"
             "\n"
             'if __name__ == "__main__":\n'
+            "    import asyncio\n"
+            "\n"
             "    agent = build_agent()\n"
-            '    response = agent.chat("What are the main topics in the documents?")\n'
-            "    print(response)\n",
+            "    response = asyncio.run(\n"
+            '        agent.run(user_msg="What are the main topics in the documents?")\n'
+            "    )\n"
+            '    print(response.response.content if hasattr(response, "response") else response)\n',
         )
         _write(project_dir, "app/indices/__init__.py", "")
         _write(project_dir, "tests/__init__.py", "")
@@ -1000,15 +1030,18 @@ class LlamaIndexAgentProfile(BaseProfile):
             "tests/test_agent.py",
             "from unittest.mock import patch, MagicMock\n"
             "\n"
+            "from llama_index.core.llms.mock import MockLLM\n"
+            "\n"
             "\n"
             "def test_build_agent_mocked():\n"
             '    with patch("app.agent.SimpleDirectoryReader") as mock_reader, \\\n'
             '         patch("app.agent.VectorStoreIndex") as mock_index, \\\n'
-            '         patch("app.agent.OpenAI"), \\\n'
-            '         patch("app.agent.ReActAgent") as mock_agent_cls:\n'
+            '         patch("app.agent.OpenAI", return_value=MockLLM()), \\\n'
+            '         patch("app.agent.QueryEngineTool"), \\\n'
+            '         patch("app.agent.FunctionAgent") as mock_agent_cls:\n'
             "        mock_reader.return_value.load_data.return_value = []\n"
             "        mock_index.from_documents.return_value.as_query_engine.return_value = MagicMock()\n"
-            "        mock_agent_cls.from_tools.return_value = MagicMock()\n"
+            "        mock_agent_cls.return_value = MagicMock()\n"
             "        from app.agent import build_agent\n"
             "        agent = build_agent()\n"
             "    assert agent is not None\n",
@@ -1096,7 +1129,7 @@ class FlaskProfile(BaseProfile):
 class StreamlitProfile(BaseProfile):
     label = "Streamlit Dashboard"
     slug = "streamlit"
-    deps = ["streamlit", "pandas", "plotly"]
+    deps = ["streamlit>=1.41", "pandas", "plotly"]
 
     def setup(self, project_dir: str, ctx: ProfileContext) -> None:
         os.makedirs(os.path.join(project_dir, "data"), exist_ok=True)
@@ -1120,7 +1153,7 @@ class StreamlitProfile(BaseProfile):
             "    if numeric:\n"
             "        col = st.selectbox('Column to plot', numeric)\n"
             "        fig = px.histogram(df, x=col)\n"
-            "        st.plotly_chart(fig, use_container_width=True)\n"
+            "        st.plotly_chart(fig, width='stretch')\n"
             "else:\n"
             "    st.info('Upload a CSV file to get started.')\n",
         )
@@ -1146,16 +1179,16 @@ class StreamlitProfile(BaseProfile):
 class MCPServerProfile(BaseProfile):
     label = "MCP Server (Model Context Protocol)"
     slug = "mcp"
-    deps = ["mcp[cli]"]
+    deps = ["mcp>=2"]
 
     def setup(self, project_dir: str, ctx: ProfileContext) -> None:
         _write(project_dir, "app/__init__.py", "")
         _write(
             project_dir,
             "app/server.py",
-            "from mcp.server.fastmcp import FastMCP\n"
+            "from mcp.server.mcpserver import MCPServer\n"
             "\n"
-            "mcp = FastMCP('my-mcp-server')\n"
+            "mcp = MCPServer('my-mcp-server')\n"
             "\n"
             "\n"
             "@mcp.tool()\n"
@@ -1513,7 +1546,7 @@ class FastAPISQLProfile(BaseProfile):
 class AWSLambdaProfile(BaseProfile):
     label = "AWS Lambda (Serverless)"
     slug = "lambda"
-    deps = ["boto3", "aws-lambda-powertools", "python-dotenv"]
+    deps = ["boto3", "aws-lambda-powertools[tracer]", "python-dotenv"]
 
     def setup(self, project_dir: str, ctx: ProfileContext) -> None:
         os.makedirs(os.path.join(project_dir, "src"), exist_ok=True)
@@ -1691,9 +1724,17 @@ class PytestPluginProfile(BaseProfile):
             "import pytest\n"
             "\n"
             "\n"
-            "def test_marker_registered(pytestconfig):\n"
-            '    markers = [m.name for m in pytestconfig.getini("markers")]\n'
-            '    assert "slow" in " ".join(markers)\n'
+            "def test_marker_registered():\n"
+            f"    from {pkg_name}.plugin import pytest_configure\n"
+            "\n"
+            "    lines = []\n"
+            "\n"
+            "    class FakeConfig:\n"
+            "        def addinivalue_line(self, section, line):\n"
+            "            lines.append((section, line))\n"
+            "\n"
+            "    pytest_configure(FakeConfig())\n"
+            '    assert any(s == "markers" and "slow" in line for s, line in lines)\n'
             "\n"
             "\n"
             "def test_sample_fixture(sample_fixture):\n"
@@ -1722,7 +1763,8 @@ class PytestPluginProfile(BaseProfile):
             f'packages = ["src/{pkg_name}"]\n'
             "\n"
             "[tool.pytest.ini_options]\n"
-            f'addopts = "--import-mode=importlib"\n',
+            f'addopts = "--import-mode=importlib"\n'
+            'pythonpath = ["src"]\n',
         )
         _write(
             project_dir,

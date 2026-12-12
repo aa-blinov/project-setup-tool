@@ -62,8 +62,8 @@ The last command creates `~/projects/my-api` with the FastAPI layout, installs t
 | 15 | `pypi` | PyPI Package | build, twine, hatchling |
 | 16 | `langchain` | LangChain Agent | langchain, langchain-openai, langchain-community, langchain-core, python-dotenv |
 | 17 | `llama` | LlamaIndex Agent | llama-index, llama-index-llms-openai, llama-index-embeddings-openai, python-dotenv |
-| 18 | `mcp` | MCP Server (Model Context Protocol) | mcp[cli] |
-| 19 | `lambda` | AWS Lambda (Serverless) | boto3, aws-lambda-powertools, python-dotenv |
+| 18 | `mcp` | MCP Server (Model Context Protocol) | mcp>=2 |
+| 19 | `lambda` | AWS Lambda (Serverless) | boto3, aws-lambda-powertools[tracer], python-dotenv |
 | 20 | `pytest-plugin` | pytest Plugin | pytest, hatchling |
 
 ## How it works
