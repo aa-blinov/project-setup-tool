@@ -6,13 +6,13 @@
 
 desktop
 
-The tool is a Python program that runs on the machine of the person using it. The interface is a PyQt6 window, 820 by 640 pixels at startup, and a terminal program. The pipeline shells out to `uv` and `git` and optionally fetches a `.gitignore` over `requests`, so the machine needs Python 3.10 or newer, uv and Git; the `.gitignore` download has a built-in offline fallback, so a network connection to `raw.githubusercontent.com` is not required.
+The tool is a Python program that runs on the machine of the person using it. The interface is a PyQt6 window, 820 by 640 pixels at startup, and a terminal program. The pipeline shells out to `uv` and `git` and optionally fetches a `.gitignore` over `requests`, so the machine needs Python 3.10 or newer, uv and Git; the `.gitignore` download has a built-in offline fallback, so a network connection to `raw.githubusercontent.com` is not required. Some profiles track current library releases that need Python 3.11 or 3.12 in the generated project (Django 6.x, LangChain 1.x, LlamaIndex 0.14, MCP SDK 2.x), which uv resolves when it creates the venv.
 
 ## Users
 
 The person the code is written for is a Python developer at the start of a project. They know which kind of project they are building, a FastAPI service, a Discord bot, a pytest plugin, and they want the surroundings done so that the first file they write is the file that is theirs.
 
-Nothing beyond that is confirmed. The repository has no description on GitHub, one star, no forks and one open issue: the adoption of the house standard. There is no usage data of any kind, so the people who use the tool beyond its author are unknown.
+Nothing beyond that is confirmed. The repository has one star, no forks and one open issue: the adoption of the house standard. There is no usage data of any kind, so the people who use the tool beyond its author are unknown.
 
 ## Product Purpose
 
@@ -55,8 +55,8 @@ Confirmed by the code:
 
 Deliberately not true, and worth knowing before a change:
 
-- The tool is not published. There is no release workflow, no PyPI package and no install line that does not go through the repository.
-- The generated projects are templates. Nothing here runs them, imports what they write, or keeps them in step with a release of the libraries they name.
+- The tool is not on PyPI. The 1.0.0 GitHub release is cut from this repository by hand; there is no release workflow, and no install line that does not go through the repository.
+- The generated projects are templates. They were audited against current library releases in December 2026 (seven were updated to current APIs) and several carry minimum-version floors, but nothing in CI installs their dependencies or runs them, so they can drift again between audits.
 Resolved in 1.0.0, previously open questions:
 
 - Cancellation takes effect while a step runs, not only between steps: the running subprocess is killed.
@@ -83,7 +83,7 @@ There is no logo, no landing page and no screenshot in this repository. The name
 - `generators.py` holds the shared writers, and `editor.py` holds the editor candidates and the fallback.
 - `tests/` holds 170 tests, including regression tests for cleanup on failure, CLI exit codes, the offline `.gitignore` fallback, name validation, hint/profile agreement, compose ports, legacy-console encoding safety, cancellable subprocess steps, stable profile numbers and the dev-requirements split. They check which files exist and which strings they hold.
 - `.github/workflows/ci.yml` runs `uv run ruff check .` and `uv run --dev pytest -v` on ubuntu-latest, for pushes to `master` and for pull requests.
-- The repository on GitHub: one star, no forks, no description and no tags.
+- The repository on GitHub: one star, no forks, a description, and the 1.0.0 tag with its GitHub release.
 
 Absent, and not to be invented: no download counts, no usage numbers, no testimonials, no screenshots of the window, and no comparison with any other scaffolder. The tool has never been released, so there is nothing to count.
 
@@ -100,4 +100,4 @@ Absent, and not to be invented: no download counts, no usage numbers, no testimo
 - **The state is in the words.** Each step carries its level in the text, so the console reads without colour, in the window and in the terminal alike.
 - **The window is a plain widget set.** The profile chooser is a combo box and the directory chooser is the native dialog, and no custom key handling is registered, so the platform's own keyboard behaviour is what the window has.
 - **A contrast standard has not been set.** The window uses a hand-written dark palette in `app.py`, and nobody has checked the text against the surfaces.
-- **The people who use it are not known.** The repository carries no description and no usage data, so nothing is claimed here about who the tool does and does not serve.
+- **The people who use it are not known.** The repository carries no usage data, so nothing is claimed here about who the tool does and does not serve.

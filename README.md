@@ -16,7 +16,7 @@ uv sync
 uv run pst-cli my-api fastapi
 ```
 
-The last command creates `~/projects/my-api` with the FastAPI layout, installs the dependencies into a `.venv`, and opens the folder in an editor. The machine needs Python 3.10 or newer, [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git. The tool fetches a `.gitignore` from `raw.githubusercontent.com` when the network is reachable and writes a built-in Python template otherwise, so a missing connection does not abort the run; an editor is optional.
+The last command creates `~/projects/my-api` with the FastAPI layout, installs the dependencies into a `.venv`, and opens the folder in an editor. The machine needs Python 3.10 or newer, [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git. A few profiles track current library releases whose newest versions need a newer interpreter in the generated project (Django 6.x needs Python 3.12, LangChain/LlamaIndex/MCP templates target Python 3.11+ releases); the generated venv is created with the newest suitable interpreter uv finds, and on an older one the install resolves older library versions instead. The tool fetches a `.gitignore` from `raw.githubusercontent.com` when the network is reachable and writes a built-in Python template otherwise, so a missing connection does not abort the run; an editor is optional.
 
 | Command | What it does |
 | --- | --- |
@@ -26,7 +26,7 @@ The last command creates `~/projects/my-api` with the FastAPI layout, installs t
 | `uv run pst-cli --list` | The 20 profiles, with their slugs and labels. |
 | `uv run pst-cli my-bot telegram --no-editor` | Leaves the finished folder closed. |
 | `uv run pst-cli my-api fastapi --dir .` | Creates the project under `.` instead of the base path. |
-| Exit codes | `0` on success, `1` when the setup failed, `130` when cancelled. A failed run removes the half-created directory, so a retry with the same name works. |
+| Exit codes | `0` on success, `1` when the setup failed, `130` when cancelled. Cancellation also kills a subprocess that is still running (Abort in the window, Ctrl-C in the terminal), and a failed run removes the half-created directory, so a retry with the same name works. |
 
 ## What it does
 
